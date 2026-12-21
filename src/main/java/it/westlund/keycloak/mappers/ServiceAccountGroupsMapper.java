@@ -3,6 +3,7 @@ package it.westlund.keycloak.mappers;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 
@@ -25,6 +26,7 @@ import org.keycloak.protocol.oidc.mappers.AbstractOIDCProtocolMapper;
 import org.keycloak.protocol.oidc.mappers.OIDCAccessTokenMapper;
 import org.keycloak.protocol.oidc.mappers.OIDCAttributeMapperHelper;
 import org.keycloak.provider.ProviderConfigProperty;
+import org.keycloak.representations.AccessToken;
 import org.keycloak.representations.IDToken;
 import org.keycloak.services.ErrorResponseException;
 import org.keycloak.storage.UserStorageProvider;
@@ -59,6 +61,11 @@ public class ServiceAccountGroupsMapper extends AbstractOIDCProtocolMapper imple
     static final String FULL_PATH = "full.path";
     static final String FAIL_CLOSED = "fail.closed";
 
+    /** Placeholder in the claim name, same as in Keycloak's built-in "User Client Role" mapper. */
+    static final String CLIENT_ID_VARIABLE = "${client_id}";
+    /** The only supported claim JSON type: group names and paths are always strings. */
+    static final String JSON_TYPE_STRING = "String";
+
     static final String DEFAULT_CLAIM_NAME = "groups";
     static final String DEFAULT_USER_ATTRIBUTE = "oauthClientID";
     static final long DEFAULT_CACHE_TTL_SECONDS = 60;
@@ -73,7 +80,12 @@ public class ServiceAccountGroupsMapper extends AbstractOIDCProtocolMapper imple
 
     static {
         OIDCAttributeMapperHelper.addTokenClaimNameConfig(CONFIG_PROPERTIES);
-        CONFIG_PROPERTIES.get(CONFIG_PROPERTIES.size() - 1).setDefaultValue(DEFAULT_CLAIM_NAME);
+        ProviderConfigProperty claimName = CONFIG_PROPERTIES.get(CONFIG_PROPERTIES.size() - 1);
+        claimName.setDefaultValue(DEFAULT_CLAIM_NAME);
+        claimName.setHelpText("Name of the claim to insert into the token. Dots create nested claims (e.g. authz.groups); "
+                + "escape a dot with a backslash (\\.) to use it literally. ${client_id} is replaced by the client's clientId, "
+                + "e.g. resource_access.${client_id}.roles.");
+        OIDCAttributeMapperHelper.addJsonTypeConfig(CONFIG_PROPERTIES, List.of(JSON_TYPE_STRING), JSON_TYPE_STRING);
 
         addProperty(USER_ATTRIBUTE, "User attribute", ProviderConfigProperty.STRING_TYPE, DEFAULT_USER_ATTRIBUTE,
                 "Keycloak user attribute (populated by a user-attribute-ldap-mapper) whose value is the client's clientId.");
@@ -174,19 +186,72 @@ public class ServiceAccountGroupsMapper extends AbstractOIDCProtocolMapper imple
             return;
         }
 
-        if (groups.isEmpty()) {
-            // mapClaim drops empty collections; emit [] so "no groups" differs from "lookup failed" (no claim).
-            putEmptyListClaim(token, mappingModel.getConfig().get(OIDCAttributeMapperHelper.TOKEN_CLAIM_NAME));
+        // The lookup succeeded, so the client exists.
+        String clientId = userSession.getRealm().getClientById(user.getServiceAccountClientLink()).getClientId();
+        String claimName = resolveClaimName(mappingModel.getConfig().get(OIDCAttributeMapperHelper.TOKEN_CLAIM_NAME), clientId);
+
+        if (addToRoleClaim(token, claimName, groups)) {
             return;
         }
 
-        // Work on a copy so the shared mapper model is not mutated; force a JSON array claim.
+        if (groups.isEmpty()) {
+            // mapClaim drops empty collections; emit [] so "no groups" differs from "lookup failed" (no claim).
+            putEmptyListClaim(token, claimName);
+            return;
+        }
+
+        // Work on a copy so the shared mapper model is not mutated; force a JSON array of strings.
         ProtocolMapperModel claimModel = new ProtocolMapperModel();
         claimModel.setName(mappingModel.getName());
         Map<String, String> claimConfig = new HashMap<>(mappingModel.getConfig());
+        claimConfig.put(OIDCAttributeMapperHelper.TOKEN_CLAIM_NAME, claimName);
+        claimConfig.put(OIDCAttributeMapperHelper.JSON_TYPE, JSON_TYPE_STRING);
         claimConfig.put(ProtocolMapperUtils.MULTIVALUED, "true");
         claimModel.setConfig(claimConfig);
         OIDCAttributeMapperHelper.mapClaim(token, claimModel, groups);
+    }
+
+    /**
+     * Replaces {@link #CLIENT_ID_VARIABLE} in the claim name with the clientId. Backslashes and
+     * dots in the clientId are escaped so that it always stays a single claim path component.
+     */
+    static String resolveClaimName(String claimName, String clientId) {
+        if (claimName == null) {
+            return null;
+        }
+        return claimName.replace(CLIENT_ID_VARIABLE, clientId.replace("\\", "\\\\").replace(".", "\\."));
+    }
+
+    /**
+     * Handles {@code realm_access.roles} and {@code resource_access.<client>.roles} like Keycloak's
+     * built-in role mappers. These are typed {@link AccessToken} properties; writing them as generic
+     * claims would put a duplicate JSON key in the token. Values are added to roles already present.
+     *
+     * @return {@code true} if the claim name was one of these and has been handled
+     */
+    private static boolean addToRoleClaim(IDToken token, String claimName, List<String> groups) {
+        if (claimName == null || !(token instanceof AccessToken accessToken)) {
+            return false;
+        }
+        List<String> path = JsonUtils.splitClaimPath(claimName);
+        AccessToken.Access access;
+        if (path.equals(List.of("realm_access", "roles"))) {
+            access = accessToken.getRealmAccess();
+            if (access == null) {
+                access = new AccessToken.Access();
+                accessToken.setRealmAccess(access);
+            }
+        } else if (path.size() == 3 && "resource_access".equals(path.get(0)) && "roles".equals(path.get(2))) {
+            access = accessToken.addAccess(path.get(1));
+        } else {
+            return false;
+        }
+        if (access.getRoles() == null) {
+            // Emit [] rather than nothing when there are no groups.
+            access.roles(new HashSet<>());
+        }
+        groups.forEach(access::addRole);
+        return true;
     }
 
     /**
