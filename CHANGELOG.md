@@ -13,7 +13,8 @@ major.minor taken from the Keycloak line (see README, "Versioning and releases")
 - Keycloak 26.8.x is the recommended line: Keycloak 26.6.4 has unpatched upstream CVEs with no
   community 26.6.x fix (README warning, SECURITY.md) (#31).
 - Dependabot proposes only patch updates for Keycloak artifacts and the server-provided
-  libraries (`jakarta.ws.rs-api`, `resteasy-core`, `jboss-logging`) (#9).
+  libraries (`jakarta.ws.rs-api`, `jboss-logging`) (#9), and no version updates for the test-only
+  `resteasy-core`, which must equal the version Keycloak ships (#42).
 
 ## [26.8.0] - 2026-10-28
 

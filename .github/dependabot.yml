@@ -4,6 +4,10 @@ version: 2
 # Keycloak and the libraries it ships (provided scope, or test stand-ins for them) must match that
 # Keycloak line, so only patch updates are proposed for them. Moving to a newer Keycloak line is a
 # deliberate change: bump keycloak.version and these versions together in pom.xml.
+#
+# resteasy-core is test-only and must equal the version Keycloak ships, so no version updates are
+# proposed for it at all. Listing the update types (instead of ignoring the dependency outright)
+# keeps Dependabot security updates enabled.
 updates:
   - package-ecosystem: maven
     directory: /
@@ -19,7 +23,7 @@ updates:
       - dependency-name: "jakarta.ws.rs:jakarta.ws.rs-api"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "org.jboss.resteasy:resteasy-core"
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
       - dependency-name: "org.jboss.logging:jboss-logging"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
   - package-ecosystem: github-actions
