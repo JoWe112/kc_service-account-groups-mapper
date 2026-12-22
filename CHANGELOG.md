@@ -7,6 +7,15 @@ major.minor taken from the Keycloak line (see README, "Versioning and releases")
 
 ## [Unreleased]
 
+### Added
+- `${client_id}` in *Token Claim Name* is replaced by the client's `clientId`, as in Keycloak's
+  *User Client Role* mapper (#44).
+- *Claim JSON Type* setting (`String`) (#44).
+
+### Fixed
+- `realm_access.roles` and `resource_access.<client>.roles` as claim name are merged into the token's
+  roles instead of producing a duplicate JSON key (#44).
+
 ### Changed
 - `main` now builds for Keycloak 26.8.x; the separate `keycloak-26.8` branch is merged and
   removed. The Keycloak 26.6 line is end of life with `v26.6.0` as its last release (#34).

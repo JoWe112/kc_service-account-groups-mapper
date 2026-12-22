@@ -20,6 +20,7 @@ import static org.mockito.Mockito.withSettings;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
 
@@ -34,11 +35,13 @@ import org.keycloak.models.RealmModel;
 import org.keycloak.models.UserModel;
 import org.keycloak.models.UserSessionModel;
 import org.keycloak.protocol.oidc.mappers.OIDCAttributeMapperHelper;
+import org.keycloak.provider.ProviderConfigProperty;
 import org.keycloak.representations.AccessToken;
 import org.keycloak.services.ErrorResponseException;
 import org.keycloak.storage.UserStorageProvider;
 import org.keycloak.storage.UserStorageProviderModel;
 import org.keycloak.storage.user.UserQueryMethodsProvider;
+import org.keycloak.utils.JsonUtils;
 
 /**
  * Exercises the mapper end-to-end over mocked Keycloak models: service-account gating,
@@ -104,11 +107,14 @@ class ServiceAccountGroupsMapperTest {
     }
 
     private AccessToken map() {
+        return map(new AccessToken());
+    }
+
+    private AccessToken map(AccessToken token) {
         ProtocolMapperModel model = new ProtocolMapperModel();
         model.setName("sa-groups");
         model.setProtocolMapper(ServiceAccountGroupsMapper.PROVIDER_ID);
         model.setConfig(config);
-        AccessToken token = new AccessToken();
         mapper.setClaim(token, model, userSession, session, null);
         return token;
     }
@@ -156,6 +162,74 @@ class ServiceAccountGroupsMapperTest {
         ldapReturns(user(LDAP_ID, group("readers", null)));
 
         assertEquals(Map.of("groups", List.of("readers")), map().getOtherClaims().get("authz"));
+    }
+
+    @Test
+    void clientIdVariableInClaimNameIsReplaced() {
+        config.put(OIDCAttributeMapperHelper.TOKEN_CLAIM_NAME, "authz.${client_id}.groups");
+        ldapReturns(user(LDAP_ID, group("readers", null)));
+
+        assertEquals(Map.of(CLIENT_ID, Map.of("groups", List.of("readers"))), map().getOtherClaims().get("authz"));
+        // The shared mapper model must keep the variable for the next client.
+        assertEquals("authz.${client_id}.groups", config.get(OIDCAttributeMapperHelper.TOKEN_CLAIM_NAME));
+    }
+
+    @Test
+    void clientIdVariableIsReplacedForEmptyList() {
+        config.put(OIDCAttributeMapperHelper.TOKEN_CLAIM_NAME, "authz.${client_id}.groups");
+        ldapReturns();
+
+        assertEquals(Map.of(CLIENT_ID, Map.of("groups", List.of())), map().getOtherClaims().get("authz"));
+    }
+
+    @Test
+    void dotsAndBackslashesInClientIdStayOnePathComponent() {
+        String clientId = "https://app.example.org/a\\b$1";
+
+        String claimName = ServiceAccountGroupsMapper.resolveClaimName("authz.${client_id}.groups", clientId);
+
+        assertEquals(List.of("authz", clientId, "groups"), JsonUtils.splitClaimPath(claimName));
+    }
+
+    @Test
+    void resourceAccessClaimIsMergedWithExistingClientRoles() {
+        config.put(OIDCAttributeMapperHelper.TOKEN_CLAIM_NAME, "resource_access.${client_id}.roles");
+        ldapReturns(user(LDAP_ID, group("readers", null)));
+        AccessToken token = new AccessToken();
+        token.addAccess(CLIENT_ID).addRole("existing");
+
+        map(token);
+
+        assertEquals(Set.of("existing", "readers"), token.getResourceAccess(CLIENT_ID).getRoles());
+        assertFalse(token.getOtherClaims().containsKey("resource_access"), "would be a duplicate JSON key");
+    }
+
+    @Test
+    void realmAccessClaimUsesTypedPropertyAndKeepsEmptyList() {
+        config.put(OIDCAttributeMapperHelper.TOKEN_CLAIM_NAME, "realm_access.roles");
+        ldapReturns();
+
+        AccessToken token = map();
+
+        assertEquals(Set.of(), token.getRealmAccess().getRoles());
+        assertFalse(token.getOtherClaims().containsKey("realm_access"), "would be a duplicate JSON key");
+    }
+
+    @Test
+    void claimJsonTypeStringYieldsArrayOfStrings() {
+        config.put(OIDCAttributeMapperHelper.JSON_TYPE, "String");
+        ldapReturns(user(LDAP_ID, group("readers", null), group("42", null)));
+
+        assertEquals(List.of("42", "readers"), map().getOtherClaims().get("groups"));
+    }
+
+    @Test
+    void claimJsonTypeIsOfferedAsStringOnly() {
+        ProviderConfigProperty type = mapper.getConfigProperties().stream()
+                .filter(p -> OIDCAttributeMapperHelper.JSON_TYPE.equals(p.getName())).findFirst().orElseThrow();
+
+        assertEquals(List.of("String"), type.getOptions());
+        assertEquals("String", type.getDefaultValue());
     }
 
     @Test

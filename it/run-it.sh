@@ -7,7 +7,9 @@
 #   3. a local user carrying the same attribute is ignored (federationLink check);
 #   4. an unlinked client gets an empty groups claim ([]);
 #   5. two LDAP users with the same client id -> server_error (fail closed) or no claim (fail open);
-#   6. LDAP down -> server_error (fail closed).
+#   6. ${client_id} in the claim name is replaced (also for a clientId with dots), and
+#      resource_access.${client_id}.roles is merged with the token's other client roles;
+#   7. LDAP down -> server_error (fail closed).
 #
 # Usage: mvn package && it/run-it.sh     (requires docker, curl, python3)
 set -euo pipefail
@@ -92,18 +94,23 @@ EOF
 
 # Creates a confidential client with a service account and this mapper on its dedicated scope.
 # cache.ttl=0 so every token request reaches LDAP; with a TTL, a cached result would still be
-# served while LDAP is down and check 6 could not observe fail closed.
-create_client() { # clientId failClosed(true|false)
+# served while LDAP is down and check 7 could not observe fail closed.
+create_client() { # clientId failClosed(true|false) [claimName] [extraClaimName]
   local id
   id=$(kcadm create clients -r "$REALM" -i -s clientId="$1" -s publicClient=false -s secret=secret \
         -s serviceAccountsEnabled=true -s standardFlowEnabled=false -s directAccessGrantsEnabled=false)
-  kcadm create "clients/$id/protocol-mappers/models" -r "$REALM" -f - >/dev/null <<EOF
-{"name":"sa-groups","protocol":"openid-connect","protocolMapper":"oidc-service-account-groups-mapper",
- "config":{"claim.name":"groups","access.token.claim":"true","user.attribute":"oauthClientID","ldap.provider":"",
-  "cache.ttl":"0","full.path":"false","fail.closed":"$2"}}
+  add_mapper "$id" sa-groups "${3:-groups}" "$2"
+  if [[ -n "${4:-}" ]]; then add_mapper "$id" sa-groups-extra "$4" "$2"; fi
+}
+add_mapper() { # clientUuid mapperName claimName failClosed(true|false)
+  kcadm create "clients/$1/protocol-mappers/models" -r "$REALM" -f - >/dev/null <<EOF
+{"name":"$2","protocol":"openid-connect","protocolMapper":"oidc-service-account-groups-mapper",
+ "config":{"claim.name":"$3","jsonType.label":"String","access.token.claim":"true","user.attribute":"oauthClientID","ldap.provider":"",
+  "cache.ttl":"0","full.path":"false","fail.closed":"$4"}}
 EOF
 }
-create_client billing-service true
+create_client billing-service true groups 'resource_access.${client_id}.roles'
+create_client dotted.service true 'authz.${client_id}.groups'
 create_client imposter-service true
 create_client unlinked-service true
 create_client dup-service true
@@ -166,7 +173,29 @@ read -r status body <<<"$(token dup-open-service)"
 [[ $status == 200 && $(claim "$body") == absent ]] && pass "dup-open-service (fail open) issued token without groups claim" \
   || fail "dup-open-service: HTTP $status, $body"
 
-echo "== 6. LDAP down -> fail closed"
+echo "== 6. \${client_id} in the claim name"
+# payload <token response json> <python expression over the access token payload p>
+payload() {
+  python3 -c '
+import base64, json, sys
+t = json.loads(sys.argv[1])["access_token"].split(".")[1]
+def unique(pairs):
+    assert len(pairs) == len(dict(pairs)), "duplicate JSON key"
+    return dict(pairs)
+p = json.loads(base64.urlsafe_b64decode(t + "=" * (-len(t) % 4)), object_pairs_hook=unique)
+print(json.dumps(eval(sys.argv[2])))' "$1" "$2"
+}
+read -r status body <<<"$(token billing-service)"
+[[ $status == 200 && $(payload "$body" 'sorted(p["resource_access"]["billing-service"]["roles"])') == '["billing-readers", "billing-writers"]' \
+   && $(payload "$body" '"account" in p["resource_access"]') == true ]] \
+  && pass "resource_access.billing-service.roles = groups; other client roles kept" \
+  || fail "billing-service resource_access: HTTP $status, $body"
+read -r status body <<<"$(token dotted.service)"
+[[ $status == 200 && $(payload "$body" 'p["authz"]') == '{"dotted.service": {"groups": []}}' ]] \
+  && pass "dotted.service authz = $(payload "$body" 'p["authz"]')" \
+  || fail "dotted.service: HTTP $status, $body"
+
+echo "== 7. LDAP down -> fail closed"
 docker stop "$LDAP" >/dev/null
 read -r status body <<<"$(token billing-service)"
 [[ $status == 500 && $body == *server_error* ]] && pass "billing-service rejected with LDAP down: $body" \

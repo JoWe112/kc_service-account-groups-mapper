@@ -226,7 +226,8 @@ The client must have **Client authentication** and **Service account roles** tur
 
 | Option (admin UI) | Config key | Default | Description |
 |---|---|---|---|
-| Token Claim Name | `claim.name` | `groups` | Claim name. Dots create nested claims (Keycloak convention). |
+| Token Claim Name | `claim.name` | `groups` | Claim name. Dots create nested claims (Keycloak convention). `${client_id}` is replaced by the client's `clientId`, see [below](#client-id-in-the-claim-name). |
+| Claim JSON Type | `jsonType.label` | `String` | Type of each value. Always `String`; the claim is a JSON array of strings. |
 | User attribute | `user.attribute` | `oauthClientID` | Keycloak user attribute holding the client's `clientId`. |
 | LDAP provider | `ldap.provider` | *(empty)* | Name of the LDAP user federation provider. Empty = first **enabled** LDAP provider in the realm, lowest priority value first. Used for the `federationLink` check. |
 | Cache TTL (seconds) | `cache.ttl` | `60` | `0` disables the cache. |
@@ -234,6 +235,22 @@ The client must have **Client authentication** and **Service account roles** tur
 | Fail closed | `fail.closed` | `true` | On error, reject the token request with `server_error`. |
 | Add to access token | `access.token.claim` | `true` | Standard Keycloak toggle. |
 | Add to lightweight access token | `lightweight.claim` | `false` | Standard Keycloak toggle. |
+
+#### Client ID in the claim name
+
+`${client_id}` works as in Keycloak's built-in *User Client Role* mapper. Dots in the `clientId` are
+escaped, so they never create extra nesting. For the client `billing-service`:
+
+| Token Claim Name | Result |
+|---|---|
+| `groups` | `"groups": ["billing-readers"]` |
+| `authz.${client_id}.groups` | `"authz": {"billing-service": {"groups": ["billing-readers"]}}` |
+| `resource_access.${client_id}.roles` | `"resource_access": {"billing-service": {"roles": ["billing-readers"]}}` |
+
+> [!IMPORTANT]
+> With `resource_access.<client>.roles` or `realm_access.roles`, the groups are added to the roles
+> already in the token. Applications then cannot tell them from real Keycloak roles, so an LDAP
+> group with the same name as a role grants that role.
 
 Server-level SPI option:
 
@@ -298,6 +315,8 @@ The integration test uses `cache.ttl=0`, so every request reaches LDAP. It check
 | Two LDAP users with the same client id | `500 server_error` |
 | Same, fail closed off | token issued, no claim |
 | LDAP stopped | `500 server_error` |
+| `resource_access.${client_id}.roles` as claim name | groups merged into the client roles, no duplicate key |
+| `${client_id}` with a dotted `clientId` | one nested claim named after the full `clientId` |
 
 ## Architecture
 
