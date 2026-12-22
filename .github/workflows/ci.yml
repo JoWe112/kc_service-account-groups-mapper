@@ -11,7 +11,7 @@ permissions:
 
 env:
   JAVA_VERSION: "21"
-  KEYCLOAK_IMAGE: quay.io/keycloak/keycloak:26.8.2
+  KEYCLOAK_IMAGE: quay.io/keycloak/keycloak:26.8.3
   LDAP_IMAGE: osixia/openldap:1.5.0
 
 jobs:
