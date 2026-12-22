@@ -357,7 +357,9 @@ Versions are `<Keycloak major>.<Keycloak minor>.<patch>`:
 - Breaking changes to the mapper's configuration are called out in the CHANGELOG.
 
 Releases are tagged on `main` as `v<version>`; release tags are protected against moving and
-deletion. Bump the pom version and the CHANGELOG in the same PR as the change.
+deletion. Bump the pom version and the CHANGELOG in the same PR as the change. Release notes live in
+[`docs/releases/`](docs/releases) as `v<version>.md`; each one is the GitHub release description and
+records the SHA-256 of the published JAR.
 
 Moving to a new Keycloak line (e.g. 26.10) is a deliberate change on `main`: bump
 `keycloak.version`, the server-provided versions (`jakarta.ws.rs-api`, `jboss-logging`, test-only

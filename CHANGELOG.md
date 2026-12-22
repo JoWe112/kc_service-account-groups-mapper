@@ -7,6 +7,9 @@ major.minor taken from the Keycloak line (see README, "Versioning and releases")
 
 ## [Unreleased]
 
+### Added
+- Release notes for each release are kept in `docs/releases/` (#53).
+
 ## [26.8.1] - 2026-12-22
 
 ### Added
