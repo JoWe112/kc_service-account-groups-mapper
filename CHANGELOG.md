@@ -10,6 +10,7 @@ major.minor taken from the Keycloak line (see README, "Versioning and releases")
 ### Changed
 - `main` now builds for Keycloak 26.8.x; the separate `keycloak-26.8` branch is merged and
   removed. The Keycloak 26.6 line is end of life with `v26.6.0` as its last release (#34).
+- Built and integration-tested against Keycloak 26.8.2, which still ships RESTEasy 6.2.19.Final (#43).
 - Keycloak 26.8.x is the recommended line: Keycloak 26.6.4 has unpatched upstream CVEs with no
   community 26.6.x fix (README warning, SECURITY.md) (#31).
 - Dependabot proposes only patch updates for Keycloak artifacts and the server-provided
