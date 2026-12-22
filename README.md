@@ -23,7 +23,7 @@ version (see [Versioning and releases](#versioning-and-releases)).
 
 | Keycloak | Release | Built and tested against | Status |
 |---|---|---|---|
-| 26.8.x | [`v26.8.x`](https://github.com/JoWe112/kc_service-account-groups-mapper/releases/tag/v26.8.0) | 26.8.3 (`main`), 26.8.1 (`v26.8.0`) | **Supported** (`main`) |
+| 26.8.x | [`v26.8.x`](https://github.com/JoWe112/kc_service-account-groups-mapper/releases/latest) | 26.8.3 | **Supported** (`main`) |
 | 26.6.x | [`v26.6.0`](https://github.com/JoWe112/kc_service-account-groups-mapper/releases/tag/v26.6.0) | 26.6.4 | **End of life**, no further releases |
 
 > [!WARNING]
@@ -159,7 +159,7 @@ The `federationLink` check is still applied as defense in depth.
 
 ### Requirements
 
-- Keycloak **26.8.x** (`main` is built and tested against 26.8.3, `v26.8.0` against 26.8.1). Keycloak 26.6.x is end of life; its last
+- Keycloak **26.8.x** (built and tested against 26.8.3). Keycloak 26.6.x is end of life; its last
   build is [`v26.6.0`](https://github.com/JoWe112/kc_service-account-groups-mapper/releases/tag/v26.6.0).
 - Java 21 and Maven 3.9+, or Docker (see below)
 
